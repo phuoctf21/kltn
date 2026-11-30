@@ -823,10 +823,10 @@
                         <div class="section-title"><i class="fa-solid fa-shield-halved"></i> NHẬT KÝ THAO TÁC (AUDIT LOG)</div>
                         <div class="filter-controls">
                             <select id="auditFilterCat" onchange="renderAuditLogsUI()" style="padding:7px 14px; border-radius:30px; border:1px solid var(--border); background:var(--card-bg); color:var(--text-main); font-size:0.82rem;">
-                                <option value="all">Tất cả</option>
+                                <option value="all">Tất cả thao tác</option>
                                 <option value="ctrl">Điều khiển</option>
                                 <option value="cfg">Ngưỡng</option>
-                                <option value="alarm">Cảnh báo</option>
+                                <option value="alarm">Khẩn cấp / Xác nhận</option>
                                 <option value="sys">Hệ thống</option>
                             </select>
                             <button id="btnClearAudit" class="btn-clear-db" onclick="clearAuditLogs()"><i class="fa-solid fa-trash-can"></i> Xóa Log</button>
@@ -1059,14 +1059,18 @@
             const box = document.getElementById('auditLogContainer');
             if (!box) return;
             const filterCat = document.getElementById('auditFilterCat')?.value || 'all';
-            const filtered = cachedAuditList.filter(item => filterCat === 'all' || item.category === filterCat);
+            // Chỉ hiển thị các thao tác người dùng (ẩn các bản ghi cảnh báo thông số tự động cũ nếu có)
+            const filtered = cachedAuditList.filter(item =>
+                item.action !== 'Phát hiện sự cố tự động' &&
+                (filterCat === 'all' || item.category === filterCat)
+            );
 
             box.innerHTML = '';
             if (filtered.length === 0) {
                 box.innerHTML = '<div style="padding:15px; text-align:center; color:var(--text-sub);">Chưa có nhật ký thao tác nào.</div>';
                 return;
             }
-            const catLabels = { ctrl: 'ĐIỀU KHIỂN', cfg: 'CẤU HÌNH', alarm: 'CẢNH BÁO', sys: 'HỆ THỐNG' };
+            const catLabels = { ctrl: 'ĐIỀU KHIỂN', cfg: 'NGƯỠNG', alarm: 'KHẨN CẤP', sys: 'HỆ THỐNG' };
             filtered.slice(0, 80).forEach(item => {
                 const cat = item.category || 'sys';
                 const div = document.createElement('div');
@@ -1075,14 +1079,15 @@
                     <div class="note-meta">
                         <span>
                             <span class="audit-tag ${cat}">${catLabels[cat] || 'HỆ THỐNG'}</span>
-                            <i class="fa-solid fa-user-gear"></i> ${item.actor || 'Hệ thống'} — <strong>${item.action || ''}</strong>
+                            <i class="fa-solid fa-user-gear"></i> ${escapeHtml(item.actor || 'Hệ thống')} — <strong>${escapeHtml(item.action || '')}</strong>
                         </span>
-                        <span class="tech-data">${item.time || '--'}</span>
+                        <span class="tech-data">${escapeHtml(item.time || '--')}</span>
                     </div>
-                    <div class="note-text">${item.detail || ''}</div>
+                    <div class="note-text">${escapeHtml(item.detail || '')}</div>
                 `;
                 box.appendChild(div);
             });
+            box.scrollTop = 0;
         }
 
         function clearAuditLogs() {
@@ -1518,18 +1523,10 @@
                 envBadge.className = "badge badge-danger";
                 envBadge.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ` + ((data.emergencyState === 1) ? "CẢNH BÁO KHẨN" : "CẢNH BÁO");
                 document.getElementById('aqiDesc').innerText = "Đánh giá: " + (data.detailAlarm || "VƯỢT NGƯỠNG AN TOÀN");
-
-                // Tự động ghi Audit Log khi chuyển sang sự cố mới (chống spam)
-                const incKey = data.detailAlarm || "CANH_BAO";
-                if (isDeviceOnline && incKey !== lastLoggedIncidentKey) {
-                    lastLoggedIncidentKey = incKey;
-                    addAuditLog('Phát hiện sự cố tự động', `${incKey} (Nhiệt ${curSimTemp.toFixed(1)}°C, Gas ${curSimGas}, CO2 ${curSimCo2}, Bụi ${curSimDust})`, 'alarm');
-                }
             } else {
                 envBadge.className = "badge badge-safe";
                 envBadge.innerHTML = `<i class="fa-solid fa-shield-halved"></i> AN TOÀN`;
                 document.getElementById('aqiDesc').innerText = "Đánh giá: CHẤT LƯỢNG TỐT";
-                lastLoggedIncidentKey = "";
             }
 
             // Quạt hút (đồng bộ chế độ AUTO / MANUAL từ ESP32)
