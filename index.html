@@ -506,7 +506,7 @@
                         <div class="fan-control-panel">
                             <div class="fan-icon-box stopped" id="fanIconBox"><i class="fa-solid fa-fan"></i></div>
                             <span id="fanBadge" style="font-size:0.8rem; font-weight:700; color:var(--text-sub);">QUẠT HÚT: AUTO (TẮT)</span>
-                            <div class="fan-mode-btns" title="Chọn chế độ điều khiển quạt hút">
+                            <div class="fan-mode-btns" title="Chọn chế độ quạt (Fail-Safe: tự động chuyển AUTO & bật quạt khi có cảnh báo)">
                                 <button id="btnFanAuto" class="fan-mode-btn active-auto" onclick="setFanControl('AUTO', 0)">AUTO</button>
                                 <button id="btnFanOn" class="fan-mode-btn" onclick="setFanControl('MANUAL', 1)">BẬT</button>
                                 <button id="btnFanOff" class="fan-mode-btn" onclick="setFanControl('MANUAL', 0)">TẮT</button>
@@ -897,6 +897,7 @@
         let curSimTemp = 0.0, curSimHum = 0.0, curSimGas = 0, curSimCo2 = 0, curSimDust = 0, curSimAqi = 0;
         let curFanState = 0;
         let curFanMode  = "AUTO";
+        let isSystemDanger = false;
 
         // Device Health Watchdog (Nhóm A #1)
         let lastPacketReceivedMs = 0;
@@ -1279,6 +1280,18 @@
         }
 
         function setFanControl(mode, manualState) {
+            if (mode === 'MANUAL' && manualState === 0 && isSystemDanger) {
+                curFanMode = 'AUTO';
+                database.ref('/controls').update({
+                    fanMode: 'AUTO',
+                    manualFan: 0
+                });
+                updateFanModeButtons('AUTO', true);
+                showTopToast('Đang có cảnh báo! Hệ thống ưu tiên an toàn (Fail-Safe), không thể tắt quạt — tự động giữ AUTO.');
+                addAuditLog('Chặn tắt quạt (Fail-Safe)', 'Đang có cảnh báo nguy hiểm, hệ thống tự động giữ quạt chế độ AUTO.', 'alarm');
+                return;
+            }
+
             curFanMode = mode;
             if (mode === 'MANUAL') curFanState = manualState;
 
@@ -1286,7 +1299,7 @@
                 fanMode: mode,
                 manualFan: manualState
             }).then(() => {
-                const label = (mode === 'AUTO') ? 'Tự động (AUTO)' : (manualState ? 'Thủ công — BẬT QUẠT' : 'Thủ công — TẮT QUẠT');
+                const label = (mode === 'AUTO') ? 'Tự động (AUTO)' : (manualState ? 'Thủ công — BẬT QUẠT' : 'Thủ công — TẮT QUẠT (Tự bật lại nếu có cảnh báo)');
                 updateFanModeButtons(mode, manualState === 1);
                 showTopToast(`Đã chuyển quạt hút sang chế độ: ${label}`);
                 addAuditLog('Điều khiển quạt hút', `Chuyển chế độ quạt sang: ${label}`, 'ctrl');
@@ -1312,7 +1325,8 @@
         }
 
         function triggerEmergency() {
-            database.ref('/controls').update({ emergencyAlarm: 1, muteAudio: 0 });
+            database.ref('/controls').update({ emergencyAlarm: 1, muteAudio: 0, fanMode: 'AUTO', manualFan: 0 });
+            updateFanModeButtons('AUTO', true);
             document.getElementById('speakerBadge').className = "badge badge-spk-on";
             document.getElementById('speakerBadge').innerHTML = `<i class="fa-solid fa-volume-high"></i> LOA BÁO ĐỘNG: BẬT KHẨN CẤP`;
             document.getElementById('envBadge').className = "badge badge-danger";
@@ -1518,6 +1532,7 @@
             document.getElementById('maxTemp').innerText = maxT.toFixed(1);
 
             let isCurrentDanger = (data.status === "CANH BAO" || data.emergencyState === 1 || curSimGas >= cfgGas || curSimCo2 >= cfgCo2 || curSimTemp >= cfgTemp || curSimDust >= cfgDust);
+            isSystemDanger = isCurrentDanger;
             const envBadge = document.getElementById('envBadge');
             if (isCurrentDanger) {
                 envBadge.className = "badge badge-danger";
